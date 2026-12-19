@@ -1,0 +1,4 @@
+# development test set -- sites verified reachable 2026-12-18
+https://www.criswellchevrolet.com
+https://www.paragonhonda.com
+https://www.happykia.com

@@ -1,0 +1,22 @@
+[project]
+name = "dealer-lead-bot"
+version = "0.1.0"
+description = "Submit a new-vehicle inquiry starting from any dealership homepage"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "playwright>=1.66.1",
+    "python-dotenv>=1.2.4",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[project.scripts]
+dealer-lead-bot = "dealer_lead_bot.cli:main"
