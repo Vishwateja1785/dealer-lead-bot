@@ -15,7 +15,7 @@ from .browser import detect_wall, dismiss_overlays, goto, has_captcha, page_stat
 from .confirm import SubmissionWatcher, collect_evidence, snapshot_text, wait_for_outcome
 from .config import LeadIdentity, RunConfig
 from .discovery import find_inventory_page
-from .forms import fill_form, find_submit, locate_inquiry_form
+from .forms import fill_form, find_submit, locate_inquiry_form, reveal
 from .models import Outcome, RunResult
 from .vdp import open_vehicle
 
@@ -140,14 +140,22 @@ def run_one(ctx: BrowserContext, homepage: str, lead: LeadIdentity,
             # A consent banner that mounts late can sit on top of the submit
             # button and swallow the click, so clear overlays one last time.
             dismiss_overlays(page)
+            reveal(submit)
             url_before = page.url
             text_before = snapshot_text(page)
             with SubmissionWatcher(page, homepage=homepage) as watcher:
+                clicked = False
                 try:
                     submit.click(timeout=8000)
+                    clicked = True
                 except Exception:
                     with contextlib.suppress(Exception):
                         submit.click(timeout=4000, force=True)
+                        clicked = True
+                if not clicked:
+                    result.log("submit", "click intercepted; dispatching directly")
+                    with contextlib.suppress(Exception):
+                        submit.evaluate("e => e.click()")
                 result.log("submit", "clicked submit")
                 evidence = wait_for_outcome(page, watcher, url_before, text_before)
                 result.lead_post_urls = [u for u, _ in watcher.posts]

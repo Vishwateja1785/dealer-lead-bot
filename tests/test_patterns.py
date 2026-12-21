@@ -193,3 +193,30 @@ def test_analytics_and_third_party_posts_are_not_evidence(url):
     from dealer_lead_bot.confirm import SubmissionWatcher
     w = SubmissionWatcher(page=None, homepage="https://www.dealer.example.com")
     assert not w._is_lead_post(url)
+
+
+# ---------------------------------------------------------- consent banners
+
+@pytest.mark.parametrize("label", [
+    "Accept All Cookies", "Allow all cookies", "Deny marketing cookies",
+    "Deny targeting cookies", "Reject All", "Got it", "Close", "No thanks",
+])
+def test_consent_banner_labels_recognised(label):
+    assert pat.CONSENT_DISMISS_TEXT.match(label)
+
+
+@pytest.mark.parametrize("label", [
+    "Shop New Cars", "Confirm Availability", "Value Your Trade", "Privacy Policy",
+])
+def test_non_banner_controls_are_left_alone(label):
+    assert not pat.CONSENT_DISMISS_TEXT.match(label)
+
+
+@pytest.mark.parametrize("decline,accept", [
+    ("Deny marketing cookies", "Allow all cookies"),
+    ("Reject All", "Accept All Cookies"),
+])
+def test_declining_is_preferred_over_accepting(decline, accept):
+    """The privacy-preserving option must win when a banner offers both."""
+    assert pat.CONSENT_PREFER.search(decline)
+    assert not pat.CONSENT_PREFER.search(accept)

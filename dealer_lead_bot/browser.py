@@ -90,35 +90,60 @@ def has_captcha(page: Page) -> bool:
     return False
 
 
+# One scan per frame instead of per-element round trips. An arbitrary cap on
+# the candidate list is what previously hid a visible "Deny marketing cookies"
+# button behind 60 unrelated controls spread across seven frames.
+_OVERLAY_SCAN_JS = r"""
+() => {
+  const sel = 'button, a[role=button], [class*=cookie] button, [id*=cookie] button,'
+            + ' [class*=consent] button, [class*=gdpr] button, [aria-label*=close i]';
+  const out = [];
+  let i = 0;
+  document.querySelectorAll(sel).forEach(el => {
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return;
+    if (getComputedStyle(el).visibility === 'hidden') return;
+    const label = ((el.innerText || el.getAttribute('aria-label') || '')
+                    .trim().replace(/\s+/g, ' '));
+    if (!label || label.length > 36) return;
+    const key = 'ov' + (i++);
+    el.setAttribute('data-dlb-overlay', key);
+    out.push([key, label]);
+  });
+  return out;
+}
+"""
+
+
 def dismiss_overlays(page: Page) -> list[str]:
     """Close cookie/consent banners that would otherwise intercept our clicks.
 
-    Only banner-like controls are touched, and 'decline'/'no thanks' is
-    preferred over 'accept all' where both exist.
+    Consent managers often render in an iframe and can mount late, so every
+    frame is scanned. Where a banner offers both, declining is preferred over
+    accepting, per the privacy-preserving default.
     """
     dismissed: list[str] = []
-    candidates = []
+
+    frames = [page.main_frame]
     with contextlib.suppress(Exception):
-        candidates = page.query_selector_all(
-            "button, a[role=button], [class*=cookie] button, [id*=cookie] button, "
-            "[class*=consent] button, [class*=gdpr] button, [aria-label*=close i]"
-        )
+        frames = list(page.frames)
+
     scored: list[tuple[int, object, str]] = []
-    for el in candidates[:60]:
+    for fr in frames[:12]:
         try:
-            if not el.is_visible():
-                continue
-            label = " ".join((el.inner_text() or el.get_attribute("aria-label") or "").split())
-            if not label or len(label) > 36:
-                continue
-            if not pat.CONSENT_DISMISS_TEXT.match(label):
-                continue
-            # Decline/reject beats accept, per the privacy-preserving default.
-            scored.append((0 if pat.CONSENT_PREFER.search(label) else 1, el, label))
+            labelled = fr.evaluate(_OVERLAY_SCAN_JS)
         except Exception:
             continue
-    scored.sort(key=lambda t: t[0])
+        for key, label in labelled:
+            if not pat.CONSENT_DISMISS_TEXT.match(label):
+                continue
+            rank = 0 if pat.CONSENT_PREFER.search(label) else 1
+            with contextlib.suppress(Exception):
+                el = fr.query_selector(f'[data-dlb-overlay="{key}"]')
+                if el:
+                    scored.append((rank, el, label))
 
+    scored.sort(key=lambda t: t[0])
     for _, el, label in scored:
         try:
             el.click(timeout=2500)

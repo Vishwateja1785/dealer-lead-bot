@@ -309,15 +309,16 @@ def locate_inquiry_form(page: Page, cfg: RunConfig, result: RunResult) -> FormTa
     """Get an inquiry form on screen, opening a modal CTA if necessary."""
     prepare_vdp(page, cfg)
 
-    # 1. Already visible on the page (or in an iframe).
+    # 1. Note any form already on the page, but do not commit to it yet: a VDP
+    #    often carries unrelated forms (trade valuation, newsletter) and the
+    #    real inquiry path is the "Check/Confirm Availability" button.
     forms = find_forms(page)
     result.log("form.inline_scan", f"{len(forms)} candidate forms",
                scores=[(f.score, f.how, sorted(f.fields)) for f in forms[:4]])
-    if forms and forms[0].score >= 60:
-        forms[0].how = f"{forms[0].how}:preexisting"
-        return forms[0]
+    preexisting = forms[0] if forms else None
 
-    # 2. Click inquiry CTAs and re-scan after each.
+    # 2. Click inquiry CTAs and re-scan after each. This is tried before any
+    #    pre-existing form, because it is the affordance a customer would use.
     ctas = _cta_elements(page)
     result.log("form.ctas", f"{len(ctas)} inquiry CTAs", labels=[l for _, l in ctas[:8]])
     for el, label in ctas[:5]:
@@ -350,7 +351,10 @@ def locate_inquiry_form(page: Page, cfg: RunConfig, result: RunResult) -> FormTa
             page.keyboard.press("Escape")
             page.wait_for_timeout(500)
 
-    # 3. Last resort: accept a weaker inline form.
+    # 3. No CTA produced a form: fall back to whatever was already on the page.
+    if preexisting and preexisting.score >= 60:
+        preexisting.how = f"{preexisting.how}:preexisting"
+        return preexisting
     forms = find_forms(page)
     if forms:
         forms[0].how = f"{forms[0].how}:weak"
@@ -464,6 +468,12 @@ def _pick(opts: list[list[str]], rx: str, skip_placeholder: bool = False) -> str
         if re.search(rx, text, re.I) or re.search(rx, value or "", re.I):
             return value if value else text
     return None
+
+
+def reveal(el: ElementHandle) -> None:
+    """Scroll an element into view so an overlay or fold cannot eat the click."""
+    with contextlib.suppress(Exception):
+        el.scroll_into_view_if_needed(timeout=3000)
 
 
 def find_submit(target: FormTarget) -> ElementHandle | None:

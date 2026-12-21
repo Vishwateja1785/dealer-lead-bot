@@ -12,3 +12,4 @@ wheels/
 .env
 artifacts/
 *.csv
+REPLY-EMAIL-DRAFT.md
