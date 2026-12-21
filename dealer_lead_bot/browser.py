@@ -103,15 +103,24 @@ def dismiss_overlays(page: Page) -> list[str]:
             "button, a[role=button], [class*=cookie] button, [id*=cookie] button, "
             "[class*=consent] button, [class*=gdpr] button, [aria-label*=close i]"
         )
-    for el in candidates[:40]:
+    scored: list[tuple[int, object, str]] = []
+    for el in candidates[:60]:
         try:
             if not el.is_visible():
                 continue
-            label = (el.inner_text() or el.get_attribute("aria-label") or "").strip()
-            if not label or len(label) > 24:
+            label = " ".join((el.inner_text() or el.get_attribute("aria-label") or "").split())
+            if not label or len(label) > 36:
                 continue
             if not pat.CONSENT_DISMISS_TEXT.match(label):
                 continue
+            # Decline/reject beats accept, per the privacy-preserving default.
+            scored.append((0 if pat.CONSENT_PREFER.search(label) else 1, el, label))
+        except Exception:
+            continue
+    scored.sort(key=lambda t: t[0])
+
+    for _, el, label in scored:
+        try:
             el.click(timeout=2500)
             dismissed.append(label)
             page.wait_for_timeout(400)

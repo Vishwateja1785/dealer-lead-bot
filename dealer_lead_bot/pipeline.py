@@ -137,9 +137,12 @@ def run_one(ctx: BrowserContext, homepage: str, lead: LeadIdentity,
                 return result
 
             # ---- submit and gather evidence ------------------------------
+            # A consent banner that mounts late can sit on top of the submit
+            # button and swallow the click, so clear overlays one last time.
+            dismiss_overlays(page)
             url_before = page.url
             text_before = snapshot_text(page)
-            with SubmissionWatcher(page) as watcher:
+            with SubmissionWatcher(page, homepage=homepage) as watcher:
                 try:
                     submit.click(timeout=8000)
                 except Exception:

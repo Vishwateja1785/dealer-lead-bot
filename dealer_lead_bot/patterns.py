@@ -196,10 +196,33 @@ CONFIRMATION_URL = re.compile(r"(thank[-_]?you|thankyou|confirmation|confirm(ed)
 
 # Endpoints that dealer sites POST leads to. A 2xx here is strong evidence that
 # a lead was actually created, independent of what the page renders.
+# Boundary-anchored: an unanchored "lead" matches "googleadservices", which is
+# how an ad-conversion pixel was briefly mistaken for a submitted lead.
 LEAD_ENDPOINT = re.compile(
-    r"(lead|inquiry|inquire|contact|form[-_]?submit|submitform|api/.*(lead|contact)"
-    r"|eleadtrack|dealersocket|gubagoo|activix|carnow|/wp-admin/admin-ajax\.php"
-    r"|formsubmit|sendmail|/forms?/)",
+    r"(?:^|[/._?&=-])"
+    r"(leads?|inquir(y|ies|e)|contact|form[-_]?submit|submit[-_]?form|formsubmit"
+    r"|sendmail|send[-_]?message|admin-ajax\.php|forms?)"
+    r"(?:[/._?&=-]|$)",
+    re.I,
+)
+
+# Analytics, advertising and tag-manager hosts never constitute lead evidence,
+# even when a submission legitimately causes them to fire.
+THIRD_PARTY_NOISE_HOST = re.compile(
+    r"(google-?analytics|googleadservices|googletagmanager|googlesyndication|doubleclick"
+    r"|google\.com/(ads|pagead|ccm)|facebook|fbcdn|connect\.facebook|bing\.com|bat\.bing"
+    r"|adsrvr|casalemedia|adnxs|tapad|agkn|imrworldwide|scorecardresearch|quantserve"
+    r"|criteo|taboola|outbrain|segment\.(io|com)|hotjar|clarity\.ms|cloudflareinsights"
+    r"|sentry|datadoghq|newrelic|optimizely|mouseflow|fullstory|pixel\.|/collect\b)",
+    re.I,
+)
+
+# Known automotive lead handlers. A POST to one of these counts as first-party
+# evidence even though the host differs from the dealership's own domain.
+LEAD_PROVIDER_HOST = re.compile(
+    r"(eleadtrack|elead-?crm|dealersocket|dealerfire|gubagoo|activix|carnow|activengage"
+    r"|dealerinspire|dealer\.com|dealeron|sincrod|cdkglobal|teamvelocity|autofi"
+    r"|dealereprocess|fusionzone)",
     re.I,
 )
 
@@ -214,10 +237,15 @@ CAPTCHA_SELECTORS: list[str] = [
 
 # Cookie / consent banners that sit on top of the page and swallow clicks.
 CONSENT_DISMISS_TEXT = re.compile(
-    r"^\s*(accept|accept\s+all|got\s+it|i\s+agree|agree|ok|okay|continue|close|dismiss"
-    r"|allow\s+all|understood|no\s+thanks|decline)\s*$",
+    r"^\s*(accept|accept\s+(all|cookies)|accept\s+all\s+cookies|got\s+it|i\s+agree|agree"
+    r"|ok|okay|continue|close|dismiss|allow\s+all(\s+cookies)?|understood|no\s+thanks"
+    r"|decline|deny(\s+\w+)*\s*cookies?|reject(\s+all)?(\s+cookies?)?"
+    r"|only\s+necessary|necessary\s+only|save\s+(and\s+)?(close|exit))\s*$",
     re.I,
 )
+
+# Preferred first: declining targeting cookies is the privacy-preserving choice.
+CONSENT_PREFER = re.compile(r"(deny|reject|decline|necessary|no\s+thanks)", re.I)
 
 
 def fingerprint(html: str) -> list[str]:

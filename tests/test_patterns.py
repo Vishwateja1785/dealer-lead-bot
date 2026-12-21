@@ -164,3 +164,32 @@ def test_same_site_handles_www_and_subdomains():
     assert same_site("https://www.a.com/x", "https://a.com")
     assert same_site("https://inventory.a.com/x", "https://www.a.com")
     assert not same_site("https://b.com", "https://a.com")
+
+
+# ------------------------------------------------------- lead-post evidence
+
+@pytest.mark.parametrize("url", [
+    "https://www.dealer.example.com/api/lead/save/deffac55",
+    "https://www.dealer.example.com/wp-admin/admin-ajax.php",
+    "https://api.gubagoo.com/v1/leads",
+    "https://www.dealer.example.com/forms/submit",
+])
+def test_first_party_and_provider_posts_count_as_evidence(url):
+    from dealer_lead_bot.confirm import SubmissionWatcher
+    w = SubmissionWatcher(page=None, homepage="https://www.dealer.example.com")
+    assert w._is_lead_post(url)
+
+
+@pytest.mark.parametrize("url", [
+    # "googleadservices" contains the substring "lead" -- this exact URL was
+    # briefly accepted as proof of a submitted lead.
+    "https://www.googleadservices.com/ccm/conversion/638682383/?random=1",
+    "https://www.google-analytics.com/collect?v=1",
+    "https://www.facebook.com/tr?id=1&ev=Lead",
+    "https://some-random-tracker.com/api/leads",
+    "https://www.dealer.example.com/static/app.js",
+])
+def test_analytics_and_third_party_posts_are_not_evidence(url):
+    from dealer_lead_bot.confirm import SubmissionWatcher
+    w = SubmissionWatcher(page=None, homepage="https://www.dealer.example.com")
+    assert not w._is_lead_post(url)

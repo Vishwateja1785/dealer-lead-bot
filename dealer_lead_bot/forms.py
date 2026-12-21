@@ -158,6 +158,56 @@ def _score_form(frame: Frame, form: ElementHandle) -> tuple[int, dict[str, Eleme
     return score, fields
 
 
+# Plenty of lead forms are React/Vue components with no <form> element at all,
+# so searching only for <form> silently misses them. This finds a visible email
+# or phone input and climbs to the nearest ancestor that also holds a name field
+# and a button -- i.e. the container a human would recognise as the form.
+_PSEUDO_FORM_JS = r"""
+() => {
+  const visible = el => el.getClientRects().length > 0 &&
+                        getComputedStyle(el).visibility !== 'hidden';
+  const seeds = Array.from(document.querySelectorAll(
+      'input[type=email], input[type=tel], input[name*=email i], input[id*=email i]'))
+    .filter(visible);
+  const keys = [];
+  let n = 0;
+  for (const seed of seeds) {
+    let node = seed;
+    for (let depth = 0; depth < 8 && node && node.parentElement; depth++) {
+      node = node.parentElement;
+      if (node.tagName === 'FORM') break;           // real <form>: handled already
+      const inputs = node.querySelectorAll('input:not([type=hidden])');
+      const buttons = node.querySelectorAll('button, input[type=submit], [role=button]');
+      if (inputs.length >= 2 && buttons.length >= 1) {
+        if (!node.hasAttribute('data-dlb-form')) {
+          const key = 'pf' + (n++);
+          node.setAttribute('data-dlb-form', key);
+          keys.push(key);
+        }
+        break;
+      }
+    }
+  }
+  return keys;
+}
+"""
+
+
+def _pseudo_forms(frame: Frame) -> list[ElementHandle]:
+    """Form-like containers that are not <form> elements."""
+    try:
+        keys = frame.evaluate(_PSEUDO_FORM_JS)
+    except Exception:
+        return []
+    out: list[ElementHandle] = []
+    for key in keys:
+        with contextlib.suppress(Exception):
+            el = frame.query_selector(f'[data-dlb-form="{key}"]')
+            if el:
+                out.append(el)
+    return out
+
+
 def find_forms(page: Page) -> list[FormTarget]:
     """All plausible inquiry forms currently in the DOM, best first."""
     out: list[FormTarget] = []
@@ -166,12 +216,20 @@ def find_forms(page: Page) -> list[FormTarget]:
             forms = frame.query_selector_all("form")
         except Exception:
             continue
+        where = "inline" if frame is page.main_frame else "iframe"
         for form in forms[:25]:
             score, fields = _score_form(frame, form)
             if score > 0:
-                how = "inline" if frame is page.main_frame else "iframe"
                 out.append(FormTarget(frame=frame, form=form, score=score,
-                                      how=how, fields=fields))
+                                      how=where, fields=fields))
+        # Only pay for the pseudo-form scan if no real <form> qualified here.
+        if not any(f.frame is frame for f in out):
+            for container in _pseudo_forms(frame)[:8]:
+                score, fields = _score_form(frame, container)
+                if score > 0:
+                    out.append(FormTarget(frame=frame, form=container,
+                                          score=score, how=f"{where}:divform",
+                                          fields=fields))
     out.sort(key=lambda f: -f.score)
     return out
 
@@ -278,6 +336,10 @@ def locate_inquiry_form(page: Page, cfg: RunConfig, result: RunResult) -> FormTa
         with contextlib.suppress(Exception):
             page.wait_for_load_state("networkidle", timeout=6000)
         forms = find_forms(page)
+        if not forms:
+            # Third-party modals often mount an iframe a beat later.
+            page.wait_for_timeout(3500)
+            forms = find_forms(page)
         result.log("form.after_cta", f"{label!r} -> {len(forms)} forms",
                    scores=[(f.score, f.how, sorted(f.fields)) for f in forms[:3]])
         if forms and forms[0].score >= 50:
@@ -377,8 +439,14 @@ def fill_form(target: FormTarget, lead: LeadIdentity, result: RunResult) -> dict
             if not cb.is_visible():
                 continue
             desc = describe(cb)
+            # The consent wording is frequently plain text beside the box rather
+            # than a associated <label>, so include the surrounding container.
+            with contextlib.suppress(Exception):
+                desc += " | " + (cb.evaluate(
+                    "e => ((e.closest('div,p,li,fieldset')||e).innerText||'').slice(0,200)") or "")
             required = cb.get_attribute("required") is not None or \
-                re.search(r"(required|consent|agree|terms|privacy|i\s+authorize)", desc, re.I)
+                re.search(r"(required|consent|agree|terms|privacy|i\s+authorize"
+                          r"|by\s+clicking|telemarketing|contact\s+me)", desc, re.I)
             if required and not re.search(r"(newsletter|subscribe|offers|promo)", desc, re.I):
                 if not cb.is_checked():
                     cb.check(timeout=3000)

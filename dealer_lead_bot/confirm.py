@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from playwright.sync_api import Page, Response
 
 from . import patterns as pat
+from .browser import same_site
 
 
 @dataclass
@@ -27,15 +28,25 @@ class SubmissionWatcher:
     """Records lead-shaped POSTs while a submission is in flight."""
 
     page: Page
+    homepage: str = ""
     posts: list[tuple[str, int]] = field(default_factory=list)
     _attached: bool = False
+
+    def _is_lead_post(self, url: str) -> bool:
+        """A POST only counts if it is plausibly the dealership's own lead sink."""
+        if pat.THIRD_PARTY_NOISE_HOST.search(url):
+            return False
+        if not pat.LEAD_ENDPOINT.search(url):
+            return False
+        first_party = same_site(url, self.homepage) if self.homepage else True
+        return first_party or bool(pat.LEAD_PROVIDER_HOST.search(url))
 
     def _on_response(self, resp: Response) -> None:
         try:
             if resp.request.method not in ("POST", "PUT"):
                 return
             url = resp.url
-            if pat.LEAD_ENDPOINT.search(url):
+            if self._is_lead_post(url):
                 self.posts.append((url, resp.status))
         except Exception:
             pass

@@ -47,13 +47,19 @@ def collect_vehicles(page: Page, homepage: str) -> list[VehicleCandidate]:
                ])""",
         )
 
+    # Vehicle links belong to whatever host serves the listing page, which
+    # after a dealer-group redirect is not the domain we were handed.
+    reference = page.url or homepage
+
     seen: set[str] = set()
     out: list[VehicleCandidate] = []
     for href, text in raw:
         if not href:
             continue
         url = urljoin(page.url, href.strip())
-        if not url.startswith("http") or url in seen or not same_site(url, homepage):
+        if not url.startswith("http") or url in seen:
+            continue
+        if not (same_site(url, reference) or same_site(url, homepage)):
             continue
         path = urlparse(url).path
         if not pat.VDP_HREF.search(path) or pat.VDP_HREF_NEGATIVE.search(path):

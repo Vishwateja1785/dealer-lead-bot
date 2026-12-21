@@ -60,6 +60,12 @@ def score_inventory_links(page: Page, homepage: str) -> list[LinkCandidate]:
                ])""",
         )
 
+    # Dealer *group* sites routinely redirect a rooftop domain to another host
+    # (bommaritochevrolet.com -> bommaritochevysouth.com). Comparing against the
+    # URL we were given would then discard every link on the page we landed on,
+    # so the reference is the document actually loaded.
+    reference = page.url or homepage
+
     seen: set[str] = set()
     out: list[LinkCandidate] = []
     for href, text, in_nav in raw:
@@ -67,7 +73,7 @@ def score_inventory_links(page: Page, homepage: str) -> list[LinkCandidate]:
         if not url or url in seen:
             continue
         seen.add(url)
-        if not same_site(url, homepage):
+        if not (same_site(url, reference) or same_site(url, homepage)):
             continue
 
         path = urlparse(url).path + ("?" + urlparse(url).query if urlparse(url).query else "")
@@ -83,10 +89,17 @@ def score_inventory_links(page: Page, homepage: str) -> list[LinkCandidate]:
         if in_nav:
             score += 15
             why.append("in-nav")
-        # Prefer a listing root over a deep-filtered variant.
+        # Prefer the listing root over a filtered variant. "Shop New Wagons"
+        # is a valid inventory link but may hold no vehicles at all, so bare
+        # /searchnew.aspx should outrank /searchnew.aspx?BodyType=Wagon.
         if re.search(r"(model|make|trim|/\d{4}/|page=[2-9])", path, re.I):
             score -= 10
             why.append("deep-filter")
+        if "?" in path and re.search(
+                r"(bodytype|body_style|model|make|trim|year|price|fueltype|drivetrain)",
+                path, re.I):
+            score -= 14
+            why.append("query-filter")
         # Strong negatives: used/CPO/news/etc.
         if pat.NEW_INVENTORY_NEGATIVE.search(path) and not pat.NEW_INVENTORY_HREF.search(path):
             score -= 60
@@ -164,7 +177,9 @@ def find_inventory_page(page: Page, homepage: str, cfg: RunConfig,
             return page.url
 
     # ---- strategy 2: conventional URL paths -------------------------------
-    root = f"{urlparse(homepage).scheme}://{urlparse(homepage).netloc}"
+    # Build guesses against the host we actually landed on, after redirects.
+    landed = page.url or homepage
+    root = f"{urlparse(landed).scheme}://{urlparse(landed).netloc}"
     for guess in pat.INVENTORY_URL_GUESSES:
         url = root + guess
         ok, why = _try_candidate(page, url, cfg)
@@ -175,7 +190,7 @@ def find_inventory_page(page: Page, homepage: str, cfg: RunConfig,
 
     # ---- strategy 3: sitemap ---------------------------------------------
     for sm in ("/sitemap.xml", "/sitemap_index.xml"):
-        urls = _sitemap_inventory_urls(page, root + sm, homepage)
+        urls = _sitemap_inventory_urls(page, root + sm, landed)
         if not urls:
             continue
         result.log("discovery.sitemap", f"{sm}: {len(urls)} candidate urls", sample=urls[:5])
