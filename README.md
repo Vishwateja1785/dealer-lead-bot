@@ -132,8 +132,10 @@ final code was validated in one pass in `--dry-run`, which exercises everything 
 the submit click:
 
 **Final code, single pass: 10 of 11 sites found the inventory page, opened a vehicle,
-located the inquiry form and filled it.** Only `joycehonda.com` failed. See
-`final-dryrun.csv`.
+located the inquiry form and filled it.** Only `joycehonda.com` failed.
+
+Raw output from every run, with an index explaining what each one shows, is in
+[`results/`](results/README.md).
 
 ### 2. How many dealership sites can be reached at all?
 

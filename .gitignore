@@ -19,3 +19,6 @@ artifacts/
 
 # Local working file, not part of the deliverable
 REPLY-EMAIL-DRAFT.md
+
+# Raw run logs
+*.log
