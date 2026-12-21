@@ -240,7 +240,20 @@ CONSENT_DISMISS_TEXT = re.compile(
     r"^\s*(accept|accept\s+(all|cookies)|accept\s+all\s+cookies|got\s+it|i\s+agree|agree"
     r"|ok|okay|continue|close|dismiss|allow\s+all(\s+cookies)?|understood|no\s+thanks"
     r"|decline|deny(\s+\w+)*\s*cookies?|reject(\s+all)?(\s+cookies?)?"
-    r"|only\s+necessary|necessary\s+only|save\s+(and\s+)?(close|exit))\s*$",
+    r"|only\s+necessary|necessary\s+only|save\s+(and\s+)?(close|exit)"
+    # Promotional interstitials ("$250 OFF ... Not Interested") present a
+    # lead-shaped form that is not a vehicle inquiry, so close them too.
+    r"|not\s+interested|no\s+thank\s*you|maybe\s+later|skip|x)\s*$",
+    re.I,
+)
+
+# Wording that marks a form as a promotional capture rather than an inquiry
+# about the vehicle being viewed.
+PROMO_FORM_CONTEXT = re.compile(
+    r"(\$\s*\d[\d,]*\s*off|\d+%\s*off|for\s+the\s+next\s+\d+\s*hours?"
+    r"|not\s+interested|limited\s+time|coupon|sweepstakes|enter\s+to\s+win"
+    r"|unlock\s+(this\s+)?offer|claim\s+(your\s+)?(offer|discount)|savings\s+event"
+    r"|sign\s*up\s+(for|to)|subscribe)",
     re.I,
 )
 

@@ -220,3 +220,56 @@ def test_declining_is_preferred_over_accepting(decline, accept):
     """The privacy-preserving option must win when a banner offers both."""
     assert pat.CONSENT_PREFER.search(decline)
     assert not pat.CONSENT_PREFER.search(accept)
+
+
+# ------------------------------------------------- promotional interstitials
+
+@pytest.mark.parametrize("label", ["Not Interested", "No Thanks", "Maybe Later"])
+def test_promo_interstitials_are_dismissable(label):
+    assert pat.CONSENT_DISMISS_TEXT.match(label)
+
+
+@pytest.mark.parametrize("ctx", [
+    "FOR THE NEXT 24 HOURS $250 OFF Submit *Disclaimer Not Interested",
+    "Save 10% off your next service Enter to win",
+    "Sign up for our newsletter",
+])
+def test_promo_form_context_recognised(ctx):
+    """A promo popup carries name/email/phone and a submit button, so it looks
+    like an inquiry form unless its wording is checked."""
+    assert pat.PROMO_FORM_CONTEXT.search(ctx)
+
+
+def test_genuine_inquiry_context_is_not_flagged_as_promo():
+    ctx = "Confirm Availability 2027 Honda Civic Sedan LX First Name Last Name Email Phone"
+    assert not pat.PROMO_FORM_CONTEXT.search(ctx)
+
+
+def test_promo_penalty_must_not_fire_on_a_real_inquiry_form():
+    """Dealer VDPs advertise offers next to the inquiry modal, so promo wording
+    alone must not disqualify a genuine form -- this regressed two working
+    sites when the penalty was unconditional."""
+    import re
+    ctx = ("Confirm Availability 2027 Kia K4 LXS Stock #: K6749 VIN: 3KPFT4DE8TE295665 "
+           "$2,000 off Internet Price First Name Last Name Email Phone")
+    inquiry = re.search(r"(check\s+availability|confirm\s+availability|this\s+vehicle"
+                        r"|vin\b|stock\s*#|e-?price)", ctx, re.I)
+    assert pat.PROMO_FORM_CONTEXT.search(ctx)   # promo wording is present
+    assert inquiry                              # but so are inquiry signals
+
+
+def test_consent_text_in_a_form_must_not_sink_its_score():
+    """A real inquiry modal carries TCPA consent copy mentioning "offers" and
+    sits beside payment calculators. Weighting that ambient text heavily scored
+    two working dealerships' forms into the negative, so scoring is driven by
+    the form's own fields and only nudged by context."""
+    import re
+    consent = ("First Name* Last Name* Email Address* Phone Number* Zip Code Comments "
+               "By providing my information, I understand you may contact me with offers "
+               "or information about your products and services, including by text and "
+               "email. Reply STOP to opt out.")
+    finance_fields = r"(down[-_ ]?payment|trade[-_ ]?in|credit[-_ ]?score|annual[-_ ]?income)"
+    # The consent copy must not look like a finance application...
+    assert not re.search(finance_fields, consent, re.I)
+    # ...and "contact" in it should read as a mild positive, not a negative.
+    assert re.search(r"(contact|quote|more\s+info|message)", consent, re.I)

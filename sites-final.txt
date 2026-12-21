@@ -1,0 +1,13 @@
+# Verification set -- dealership sites confirmed reachable by a standard
+# browser on 2026-12-20. Platform spread: DealerOn, Dealer.com, Team Velocity.
+https://www.bommaritochevrolet.com
+https://www.hondaofseattle.com
+https://www.jerrysford.com
+https://www.joycehonda.com
+https://www.kenganley.com
+https://www.lagrangetoyota.com
+https://www.tomwoodhonda.com
+https://www.vandevere.com
+https://www.paragonhonda.com
+https://www.happykia.com
+https://www.criswellchevrolet.com

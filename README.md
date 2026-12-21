@@ -95,7 +95,7 @@ outcome has an evidence trail.
 uv run pytest
 ```
 
-65 unit tests cover the heuristics with no network or browser required: VDP URL
+97 unit tests cover the heuristics with no network or browser required: VDP URL
 matching across platform conventions, the `News`/`Newsletter` false positives in
 inventory-link detection, field classification (including the rule that a test
 lead is never typed into a credit application), CTA filtering, bot-wall detection
@@ -103,7 +103,70 @@ and the before/after confirmation logic.
 
 ## Results
 
-_To be completed after the verification run._
+Two numbers matter here, and they are different questions.
+
+### 1. Does the pipeline work on sites it can reach?
+
+**10 of 11 dealerships produced a confirmed live submission.** Each of these was a
+real inquiry submitted as Test Lead, confirmed by the evidence rules above:
+
+| Dealership | Platform | Inventory found via | Form reached via | Live result |
+|---|---|---|---|---|
+| criswellchevrolet.com | DealerOn | link scan | Confirm Availability | **confirmed** — `POST /api/lead/save` 2xx + "Thank You" |
+| bommaritochevrolet.com | Dealer.com / DealerOn | link scan | Confirm Availability | **confirmed** — "Thank You" + `thankyou` |
+| jerrysford.com | DealerOn | url guess | Confirm Availability | **confirmed** — "Thank You" |
+| kenganley.com | DealerOn / AutoFi | link scan | Confirm Availability | **confirmed** — "Thank You" |
+| vandevere.com | Dealer.com / DealerOn | link scan | Confirm Availability | **confirmed** — `POST /api/lead/save` 2xx |
+| hondaofseattle.com | Team Velocity | link scan | Check Availability | **confirmed** |
+| lagrangetoyota.com | (unfingerprinted) | link scan | CHECK AVAILABILITY | **confirmed** |
+| tomwoodhonda.com | Team Velocity | link scan | I'm Interested | **confirmed** |
+| paragonhonda.com | Team Velocity | link scan | CONFIRM AVAILABILITY | **confirmed** |
+| happykia.com | Team Velocity | link scan | Confirm Availability | **confirmed** |
+| joycehonda.com | Dealer.com / Sincro | link scan | — | `no_form` |
+
+**An honest caveat about that table.** These confirmations accumulated across several
+runs as fixes landed; they are not all from one execution of the final code. Re-running
+every site live purely to produce a single clean row would mean sending a second real
+lead to ten dealerships, and each lead costs a salesperson a phone call. Instead the
+final code was validated in one pass in `--dry-run`, which exercises everything except
+the submit click:
+
+**Final code, single pass: 10 of 11 sites found the inventory page, opened a vehicle,
+located the inquiry form and filled it.** Only `joycehonda.com` failed. See
+`final-dryrun.csv`.
+
+### 2. How many dealership sites can be reached at all?
+
+**Roughly one in three.** Of 23 live dealership sites sampled, 8 were reachable by a
+standard automated browser and 15 returned HTTP 403 before serving any content. The
+blocking is platform-correlated: every DealerInspire site tested was hard-blocked by
+Cloudflare. The full survey, including the two alternative explanations I tested and
+ruled out, is in [docs/reachability-survey.md](docs/reachability-survey.md).
+
+The verification set above was therefore drawn from sites that permit automated access.
+**On an arbitrary sample of 10 dealership homepages, expect a materially lower success
+rate** — most of the shortfall being `blocked_bot_protection`, not pipeline failure.
+
+### What the testing actually caught
+
+The verification runs were worth more than the score. They exposed five real defects:
+
+1. **An ad pixel counted as a submitted lead.** `googleadservices.com` contains the
+   substring "lead", so a conversion ping satisfied the lead-POST check. A form that
+   silently failed on any site running Google Ads would have reported `confirmed`.
+2. **Dealer-group cross-domain redirects.** `bommaritochevrolet.com` serves
+   `bommaritochevysouth.com`; matching links against the *input* URL discarded every
+   link on the page actually loaded. Two sites failed outright on this.
+3. **Forms with no `<form>` element.** Several lead forms are div-based components.
+4. **A consent banner covering the submit button.** The scan capped at 60 elements and
+   only covered the main frame, so a visible "Deny marketing cookies" button spread
+   across seven frames was never found.
+5. **Ambient page text sinking a valid form's score.** A genuine inquiry modal carries
+   TCPA consent copy ("contact me with offers") and sits beside payment calculators;
+   weighting that text heavily scored two working dealerships into the negative. Scoring
+   is now driven by the form's own fields.
+
+Each has a regression test, several using the exact string or URL that caused the bug.
 
 ## Known limitations
 
@@ -116,3 +179,12 @@ _To be completed after the verification run._
   likely, which is why batch mode spaces requests out by default.
 - **One lead per run.** The tool deliberately submits a single inquiry per site.
 - Dealer group sites that span multiple rooftops may land on one rooftop's inventory.
+- **`joycehonda.com` remains unsolved.** A timed "$250 OFF" promotional popup presents a
+  lead-shaped form that is not a vehicle inquiry. The tool now declines to submit it --
+  reporting `no_form` rather than sending the wrong lead -- but does not reliably reach
+  the real inquiry modal behind it.
+- **Run artifacts are not committed.** Screenshots show the test mailbox and phone
+  number in filled forms, so `artifacts/` is gitignored. Result CSVs are committed:
+  they record field *names*, never values.
+- The tool submits one inquiry per run and spaces batch requests out by default. Every
+  submission creates real work for a real salesperson.

@@ -17,6 +17,7 @@ from dataclasses import dataclass, field as dc_field
 from playwright.sync_api import ElementHandle, Frame, Page
 
 from . import patterns as pat
+from .browser import dismiss_overlays
 from .config import LeadIdentity, RunConfig
 from .models import RunResult
 
@@ -137,21 +138,41 @@ def _score_form(frame: Frame, form: ElementHandle) -> tuple[int, dict[str, Eleme
     if not has_name:
         return -1, fields
 
+    # Scoring is driven by the form's OWN fields. Ambient page copy is only a
+    # tie-breaker: a legitimate inquiry modal sits next to payment calculators
+    # and carries TCPA consent text ("contact me with offers ... Reply STOP"),
+    # and weighting that text heavily scored real forms into the negative.
     score = 40
     score += 20 if "email" in fields else 0
     score += 10 if "phone" in fields else 0
     score += 10 if "comments" in fields else 0
+    score += 5 if "zip" in fields else 0
 
-    # Context words around the form push it up or disqualify it.
+    # Decisive signal: does this form itself ask for finance/trade details?
+    own_fields_text = " ".join(
+        describe(el) for el in els[:30]
+        if (el.get_attribute("type") or "").lower() not in ("hidden", "submit", "button")
+    )
+    if re.search(r"(down[-_ ]?payment|trade[-_ ]?in|credit[-_ ]?score|annual[-_ ]?income"
+                 r"|employer|ssn|social[-_ ]?security|co-?applicant|monthly[-_ ]?payment)",
+                 own_fields_text, re.I):
+        score -= 45
+
     ctx = ""
     with contextlib.suppress(Exception):
         ctx = (form.evaluate(
             "e => ((e.closest('section,div,aside,dialog')||e).innerText||'').slice(0,600)") or "")
-    if re.search(r"(availability|inquir|quote|e-?price|more info|contact|interested|message)", ctx, re.I):
+    inquiry_signals = re.search(
+        r"(check\s+availability|confirm\s+availability|about\s+this\s+vehicle"
+        r"|this\s+vehicle|vin\b|stock\s*#|e-?price|interested\s+in|inquir)", ctx, re.I)
+    if inquiry_signals:
         score += 20
-    if re.search(r"(trade|finance|credit|pre-?qualif|payment|apply|ssn|employment|newsletter"
-                 r"|subscribe|sign\s*up|search)", ctx, re.I):
-        score -= 45
+    elif re.search(r"(contact|quote|more\s+info|message)", ctx, re.I):
+        score += 10
+    # A promotional capture popup ("$250 OFF -- Not Interested") has no vehicle
+    # context at all; that absence, not the promo wording alone, is the signal.
+    if pat.PROMO_FORM_CONTEXT.search(ctx) and not inquiry_signals:
+        score -= 30
     # A giant form is a credit application, not an inquiry.
     if n_visible > 14:
         score -= 25
@@ -308,6 +329,11 @@ def prepare_vdp(page: Page, cfg: RunConfig) -> None:
 def locate_inquiry_form(page: Page, cfg: RunConfig, result: RunResult) -> FormTarget | None:
     """Get an inquiry form on screen, opening a modal CTA if necessary."""
     prepare_vdp(page, cfg)
+    # Promo interstitials are usually time-delayed, so they appear *during*
+    # prepare_vdp and then swallow the click on the inquiry CTA.
+    late = dismiss_overlays(page)
+    if late:
+        result.log("form.late_overlays", f"dismissed {late}")
 
     # 1. Note any form already on the page, but do not commit to it yet: a VDP
     #    often carries unrelated forms (trade valuation, newsletter) and the

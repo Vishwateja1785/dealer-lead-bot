@@ -9,7 +9,13 @@ wheels/
 # Virtual environments
 .venv
 
+# Test-lead contact details
 .env
+
+# Run artifacts are generated locally and deliberately NOT committed: the
+# screenshots show the real test mailbox and phone number. Result CSVs are
+# committed as evidence -- they record field *names*, never values.
 artifacts/
-*.csv
+
+# Local working file, not part of the deliverable
 REPLY-EMAIL-DRAFT.md
