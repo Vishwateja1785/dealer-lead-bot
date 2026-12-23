@@ -17,9 +17,6 @@ wheels/
 # committed as evidence -- they record field *names*, never values.
 artifacts/
 
-# Local working file, not part of the deliverable
-REPLY-EMAIL-DRAFT.md
 
 # Raw run logs
 *.log
-INTERVIEW-NOTES.md
